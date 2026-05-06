@@ -5,37 +5,47 @@ using System.Windows.Media.Animation;
 
 namespace VoicePrompt.App;
 
-public class ToastService
+public class ToastService : IDisposable
 {
     private Window? _toastWindow;
     private Label? _label;
+    private System.Windows.Threading.DispatcherTimer? _timer;
     private readonly object _lock = new();
+    private bool _isDisposed;
 
     public void Show(string message, int durationMs = 2000)
     {
         Application.Current.Dispatcher.BeginInvoke(() =>
         {
+            if (_isDisposed) return;
+
             lock (_lock)
             {
+                if (_isDisposed) return;
+
                 EnsureWindow();
                 if (_label == null || _toastWindow == null) return;
+
+                // Cancel existing timer
+                _timer?.Stop();
+                _timer = null;
 
                 _label.Content = message;
                 _toastWindow.Opacity = 1;
                 _toastWindow.Show();
                 _toastWindow.Activate();
 
-                // Auto-hide after duration
-                var timer = new System.Windows.Threading.DispatcherTimer
+                _timer = new System.Windows.Threading.DispatcherTimer
                 {
                     Interval = TimeSpan.FromMilliseconds(durationMs)
                 };
-                timer.Tick += (s, e) =>
+                _timer.Tick += (s, e) =>
                 {
-                    timer.Stop();
+                    _timer?.Stop();
+                    _timer = null;
                     Hide();
                 };
-                timer.Start();
+                _timer.Start();
             }
         });
     }
@@ -49,7 +59,11 @@ public class ToastService
                 if (_toastWindow != null)
                 {
                     var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(300));
-                    fade.Completed += (s, e) => _toastWindow.Hide();
+                    fade.Completed += (s, e) =>
+                    {
+                        if (!_isDisposed)
+                            _toastWindow?.Hide();
+                    };
                     _toastWindow.BeginAnimation(UIElement.OpacityProperty, fade);
                 }
             }
@@ -86,5 +100,17 @@ public class ToastService
         };
 
         _toastWindow.Content = _label;
+    }
+
+    public void Dispose()
+    {
+        _isDisposed = true;
+        lock (_lock)
+        {
+            _timer?.Stop();
+            _timer = null;
+            _toastWindow?.Close();
+            _toastWindow = null;
+        }
     }
 }

@@ -22,8 +22,18 @@ public class ClipboardOutputService : IOutputService
             SaveClipboard();
             SetClipboardText(text);
             await Task.Delay(80, ct);
+
+            var targetWindow = GetForegroundWindow();
             SimulateCtrlV();
-            await Task.Delay(700, ct);
+            await Task.Delay(50, ct);
+
+            var currentWindow = GetForegroundWindow();
+            if (currentWindow != targetWindow)
+            {
+                _logger.LogWarning("粘贴期间焦点窗口发生变化，可能粘贴到错误位置");
+            }
+
+            await Task.Delay(650, ct);
             RestoreClipboard();
             return true;
         }
@@ -57,7 +67,10 @@ public class ClipboardOutputService : IOutputService
                 _originalClipboardText = Clipboard.GetText();
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "保存剪贴板内容失败");
+        }
     }
 
     private void RestoreClipboard()
@@ -73,7 +86,10 @@ public class ClipboardOutputService : IOutputService
                 Clipboard.Clear();
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "恢复剪贴板内容失败");
+        }
     }
 
     private static void SetClipboardText(string text)
@@ -130,6 +146,9 @@ public class ClipboardOutputService : IOutputService
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     [StructLayout(LayoutKind.Sequential)]
     private struct INPUT

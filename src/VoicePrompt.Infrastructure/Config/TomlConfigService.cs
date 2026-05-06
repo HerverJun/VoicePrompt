@@ -110,7 +110,6 @@ log_rewritten_text = false
         config.App.Language = table.GetString("app", "language", "zh-CN")!;
         config.App.StartWithWindows = table.GetBool("app", "start_with_windows", false);
         config.App.ShowToast = table.GetBool("app", "show_toast", true);
-        config.App.SaveHistory = table.GetBool("app", "save_history", true);
         config.App.HistoryLimit = table.GetInt("app", "history_limit", 100);
 
         config.Hotkey.Record = table.GetString("hotkey", "record", "CapsLock")!;

@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -23,7 +22,6 @@ public class TrayIconService : IDisposable
     private const int WM_HOTKEY = 0x0312;
     private const int HOTKEY_ID_RECORD = 9001;
     private const int HOTKEY_ID_SWITCH_MODE = 9002;
-    private const int HOTKEY_ID_CANCEL = 9003;
 
     private const uint NIM_ADD = 0;
     private const uint NIM_MODIFY = 1;
@@ -75,7 +73,6 @@ public class TrayIconService : IDisposable
     {
         RegisterHotKey(_windowHandle, HOTKEY_ID_RECORD, MOD_CONTROL | MOD_WIN, VK_SPACE);
         RegisterHotKey(_windowHandle, HOTKEY_ID_SWITCH_MODE, 0, VK_F8);
-        RegisterHotKey(_windowHandle, HOTKEY_ID_CANCEL, 0, VK_ESCAPE);
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -108,10 +105,6 @@ public class TrayIconService : IDisposable
                     break;
                 case HOTKEY_ID_SWITCH_MODE:
                     _stateMachine.SwitchMode();
-                    handled = true;
-                    break;
-                case HOTKEY_ID_CANCEL:
-                    _ = _stateMachine.CancelRecordingAsync();
                     handled = true;
                     break;
             }
@@ -149,6 +142,8 @@ public class TrayIconService : IDisposable
         exitItem.Click += (s, e) => Application.Current.Shutdown();
         menu.Items.Add(exitItem);
 
+        // Position menu near cursor
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
         menu.IsOpen = true;
     }
 
@@ -198,7 +193,6 @@ public class TrayIconService : IDisposable
 
         UnregisterHotKey(_windowHandle, HOTKEY_ID_RECORD);
         UnregisterHotKey(_windowHandle, HOTKEY_ID_SWITCH_MODE);
-        UnregisterHotKey(_windowHandle, HOTKEY_ID_CANCEL);
 
         Shell_NotifyIcon(NIM_DELETE, ref _notifyData);
         _hwndSource?.RemoveHook(WndProc);
@@ -232,5 +226,4 @@ public class TrayIconService : IDisposable
     private const uint MOD_WIN = 0x0008;
     private const uint VK_SPACE = 0x20;
     private const uint VK_F8 = 0x77;
-    private const uint VK_ESCAPE = 0x1B;
 }

@@ -20,7 +20,8 @@ public class AppStateMachine
     private AppState _state = AppState.Idle;
     private readonly SemaphoreSlim _stateLock = new(1, 1);
     private RewriteMode _currentMode;
-    private string? _lastRecordingPath;
+    private CancellationTokenSource? _processCts;
+    private Task? _processTask;
 
     public AppState CurrentState => _state;
     public RewriteMode CurrentMode => _currentMode;
@@ -84,9 +85,7 @@ public class AppStateMachine
         try
         {
             if (_state != AppState.Recording)
-            {
                 return;
-            }
 
             ShowStatus("处理中...");
             var recording = await _audioRecorder.StopAsync();
@@ -109,8 +108,31 @@ public class AppStateMachine
                 return;
             }
 
-            _lastRecordingPath = recording.FilePath;
-            _ = Task.Run(() => ProcessAsync(recording));
+            _processCts = new CancellationTokenSource();
+            var ct = _processCts.Token;
+
+            // Fire-and-forget with proper exception observation
+            _processTask = Task.Run(async () =>
+            {
+                try
+                {
+                    await ProcessAsync(recording, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    _logger.LogInformation("处理被取消");
+                    CleanupRecording(recording.FilePath);
+                    await SafeSetStateAsync(AppState.Idle);
+                    ShowStatus("已取消");
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "处理流程失败");
+                    CleanupRecording(recording.FilePath);
+                    await SafeSetStateAsync(AppState.Idle);
+                    ShowStatus($"处理失败: {ex.Message}");
+                }
+            }, ct);
         }
         catch (Exception ex)
         {
@@ -132,8 +154,14 @@ public class AppStateMachine
             if (_state == AppState.Recording)
             {
                 await _audioRecorder.CancelAsync();
+                _processCts?.Cancel();
                 SetState(AppState.Idle);
                 ShowStatus("已取消");
+            }
+            else if (_state != AppState.Idle && _state != AppState.Error)
+            {
+                // Cancel ongoing processing
+                _processCts?.Cancel();
             }
         }
         catch (Exception ex)
@@ -155,68 +183,63 @@ public class AppStateMachine
         ShowStatus($"模式: {_currentMode.GetDisplayName()}");
     }
 
-    private async Task ProcessAsync(AudioRecording recording)
+    private async Task ProcessAsync(AudioRecording recording, CancellationToken ct)
     {
+        SetState(AppState.Transcribing);
+        ShowStatus("正在转写...");
+
+        using var asrCts = CancellationTokenSource.CreateLinkedTokenSource(
+            ct, new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token);
+        var transcript = await _asrService.TranscribeAsync(recording, asrCts.Token);
+
+        if (transcript.IsEmpty)
+        {
+            _logger.LogInformation("ASR 结果为空");
+            CleanupRecording(recording.FilePath);
+            SetState(AppState.Idle);
+            ShowStatus("未识别到语音");
+            return;
+        }
+
+        SetState(AppState.Rewriting);
+        ShowStatus("正在整理...");
+
+        using var rewriteCts = CancellationTokenSource.CreateLinkedTokenSource(
+            ct, new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token);
+        var rewrite = await _rewriteService.RewriteAsync(transcript.Text, _currentMode, rewriteCts.Token);
+
+        if (rewrite.IsEmpty)
+        {
+            _logger.LogWarning("LLM 输出为空，使用原始转写");
+            rewrite.Text = transcript.Text;
+        }
+
+        SetState(AppState.Pasting);
+        ShowStatus("正在粘贴...");
+
+        var pasted = await _outputService.PasteAsync(rewrite.Text, ct);
+
+        if (pasted)
+            ShowStatus("已粘贴");
+        else
+            ShowStatus("已复制到剪贴板");
+
+        await SaveHistoryAsync(transcript, rewrite);
+        CleanupRecording(recording.FilePath);
+        SetState(AppState.Idle);
+    }
+
+    private async Task SafeSetStateAsync(AppState state)
+    {
+        await _stateLock.WaitAsync();
         try
         {
-            SetState(AppState.Transcribing);
-            ShowStatus("正在转写...");
-
-            using var asrCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var transcript = await _asrService.TranscribeAsync(recording, asrCts.Token);
-
-            if (transcript.IsEmpty)
-            {
-                _logger.LogInformation("ASR 结果为空");
-                CleanupRecording(recording.FilePath);
-                SetState(AppState.Idle);
-                ShowStatus("未识别到语音");
-                return;
-            }
-
-            SetState(AppState.Rewriting);
-            ShowStatus("正在整理...");
-
-            using var rewriteCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            var rewrite = await _rewriteService.RewriteAsync(transcript.Text, _currentMode, rewriteCts.Token);
-
-            if (rewrite.IsEmpty)
-            {
-                _logger.LogWarning("LLM 输出为空，使用原始转写");
-                rewrite.Text = transcript.Text;
-            }
-
-            SetState(AppState.Pasting);
-            ShowStatus("正在粘贴...");
-
-            var pasted = await _outputService.PasteAsync(rewrite.Text);
-
-            if (pasted)
-            {
-                ShowStatus("已粘贴");
-            }
-            else
-            {
-                ShowStatus("已复制到剪贴板");
-            }
-
-            await SaveHistoryAsync(transcript, rewrite);
-            CleanupRecording(recording.FilePath);
-            SetState(AppState.Idle);
+            _state = state;
+            StateChanged?.Invoke(this, state);
         }
-        catch (OperationCanceledException)
+        finally
         {
-            _logger.LogWarning("处理超时");
-            CleanupRecording(recording.FilePath);
-            SetState(AppState.Idle);
-            ShowStatus("处理超时");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "处理流程失败");
-            CleanupRecording(recording.FilePath);
-            SetState(AppState.Idle);
-            ShowStatus("处理失败");
+            _stateLock.Release();
         }
     }
 

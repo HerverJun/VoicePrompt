@@ -17,7 +17,6 @@ public class AppSettings
     public string Language { get; set; } = "zh-CN";
     public bool StartWithWindows { get; set; } = false;
     public bool ShowToast { get; set; } = true;
-    public bool SaveHistory { get; set; } = true;
     public int HistoryLimit { get; set; } = 100;
 }
 

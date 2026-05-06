@@ -28,6 +28,7 @@ public class OpenAiRewriteService : IRewriteService
         ILogger<OpenAiRewriteService> logger)
     {
         _httpClient = httpClient;
+        _httpClient.Timeout = TimeSpan.FromSeconds(30);
         _apiKey = apiKey;
         _model = model;
         _temperature = temperature;

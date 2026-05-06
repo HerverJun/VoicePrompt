@@ -15,6 +15,8 @@ public class NAudioRecorder : IAudioRecorder
     private readonly int _sampleRate;
     private readonly int _channels;
     private readonly int _maxRecordSeconds;
+    private readonly object _lock = new();
+    private bool _isRecording;
 
     public NAudioRecorder(int sampleRate = 16000, int channels = 1, int maxRecordSeconds = 90)
     {
@@ -25,67 +27,93 @@ public class NAudioRecorder : IAudioRecorder
 
     public Task StartAsync(CancellationToken ct = default)
     {
-        _samples.Clear();
-        _stopwatch.Restart();
-
-        _tempFilePath = Path.Combine(Path.GetTempPath(), $"voiceprompt_{Guid.NewGuid():N}.wav");
-
-        _waveIn = new WaveInEvent
+        lock (_lock)
         {
-            WaveFormat = new WaveFormat(_sampleRate, 16, _channels),
-            BufferMilliseconds = 100
-        };
+            if (_isRecording)
+                throw new InvalidOperationException("录音已在进行中");
 
-        _writer = new WaveFileWriter(_tempFilePath, _waveIn.WaveFormat);
+            _samples.Clear();
+            _stopwatch.Restart();
+            _isRecording = true;
 
-        _waveIn.DataAvailable += OnDataAvailable;
-        _waveIn.RecordingStopped += OnRecordingStopped;
+            _tempFilePath = Path.Combine(Path.GetTempPath(), $"voiceprompt_{Guid.NewGuid():N}.wav");
 
-        _waveIn.StartRecording();
+            _waveIn = new WaveInEvent
+            {
+                WaveFormat = new WaveFormat(_sampleRate, 16, _channels),
+                BufferMilliseconds = 100
+            };
+
+            _writer = new WaveFileWriter(_tempFilePath, _waveIn.WaveFormat);
+
+            _waveIn.DataAvailable += OnDataAvailable;
+            _waveIn.RecordingStopped += OnRecordingStopped;
+
+            _waveIn.StartRecording();
+        }
 
         return Task.CompletedTask;
     }
 
     public async Task<AudioRecording> StopAsync(CancellationToken ct = default)
     {
-        if (_waveIn == null)
-            throw new InvalidOperationException("录音未开始");
-
-        _waveIn.StopRecording();
-        _stopwatch.Stop();
-
-        await Task.Delay(100, ct);
-
-        _writer?.Dispose();
-        _writer = null;
-        _waveIn?.Dispose();
-        _waveIn = null;
-
-        var fileInfo = new FileInfo(_tempFilePath!);
-        var avgVolume = _samples.Count > 0 ? _samples.Average(x => Math.Abs(x)) : 0;
-
-        return new AudioRecording
+        lock (_lock)
         {
-            FilePath = _tempFilePath!,
-            Duration = _stopwatch.Elapsed,
-            FileSizeBytes = fileInfo.Exists ? fileInfo.Length : 0,
-            AverageVolume = avgVolume
-        };
+            if (!_isRecording)
+                throw new InvalidOperationException("录音未开始");
+
+            _waveIn?.StopRecording();
+            _stopwatch.Stop();
+            _isRecording = false;
+        }
+
+        await Task.Delay(200, ct);
+
+        lock (_lock)
+        {
+            _writer?.Dispose();
+            _writer = null;
+            _waveIn?.Dispose();
+            _waveIn = null;
+
+            var fileInfo = new FileInfo(_tempFilePath!);
+            var avgVolume = _samples.Count > 0 ? _samples.Average(x => Math.Abs(x)) : 0;
+
+            return new AudioRecording
+            {
+                FilePath = _tempFilePath!,
+                Duration = _stopwatch.Elapsed,
+                FileSizeBytes = fileInfo.Exists ? fileInfo.Length : 0,
+                AverageVolume = avgVolume
+            };
+        }
     }
 
     public Task CancelAsync()
     {
-        _waveIn?.StopRecording();
-        _stopwatch.Stop();
-
-        _writer?.Dispose();
-        _writer = null;
-        _waveIn?.Dispose();
-        _waveIn = null;
-
-        if (_tempFilePath != null && File.Exists(_tempFilePath))
+        lock (_lock)
         {
-            try { File.Delete(_tempFilePath); } catch { /* ignore */ }
+            if (!_isRecording)
+                return Task.CompletedTask;
+
+            _waveIn?.StopRecording();
+            _stopwatch.Stop();
+            _isRecording = false;
+        }
+
+        Task.Delay(100).Wait();
+
+        lock (_lock)
+        {
+            _writer?.Dispose();
+            _writer = null;
+            _waveIn?.Dispose();
+            _waveIn = null;
+
+            if (_tempFilePath != null && File.Exists(_tempFilePath))
+            {
+                try { File.Delete(_tempFilePath); } catch { /* ignore */ }
+            }
         }
 
         return Task.CompletedTask;
@@ -93,17 +121,22 @@ public class NAudioRecorder : IAudioRecorder
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
-        _writer?.Write(e.Buffer, 0, e.BytesRecorded);
-
-        for (int i = 0; i < e.BytesRecorded; i += 2)
+        lock (_lock)
         {
-            short sample = (short)(e.Buffer[i] | (e.Buffer[i + 1] << 8));
-            _samples.Add(sample / 32768f);
-        }
+            if (!_isRecording || _writer == null) return;
 
-        if (_stopwatch.Elapsed.TotalSeconds >= _maxRecordSeconds)
-        {
-            _waveIn?.StopRecording();
+            _writer.Write(e.Buffer, 0, e.BytesRecorded);
+
+            for (int i = 0; i < e.BytesRecorded; i += 2)
+            {
+                short sample = (short)(e.Buffer[i] | (e.Buffer[i + 1] << 8));
+                _samples.Add(sample / 32768f);
+            }
+
+            if (_stopwatch.Elapsed.TotalSeconds >= _maxRecordSeconds)
+            {
+                _waveIn?.StopRecording();
+            }
         }
     }
 

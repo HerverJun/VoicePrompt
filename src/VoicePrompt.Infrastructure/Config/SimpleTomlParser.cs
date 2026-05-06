@@ -29,16 +29,20 @@ public static class SimpleTomlParser
                 var key = line[..eqIdx].Trim();
                 var value = line[(eqIdx + 1)..].Trim();
 
-                if (value.StartsWith('"') && value.EndsWith('"'))
-                    value = value[1..^1];
-                else if (value.StartsWith("\"") && value.EndsWith("\""))
-                    value = value[3..^3];
+                value = StripQuotes(value);
 
                 result[currentSection][key] = value;
             }
         }
 
         return result;
+    }
+
+    private static string StripQuotes(string value)
+    {
+        if (value.Length >= 2 && value.StartsWith('"') && value.EndsWith('"'))
+            return value[1..^1];
+        return value;
     }
 
     public static string? GetString(this Dictionary<string, Dictionary<string, string>> dict, string section, string key, string? defaultValue = null)

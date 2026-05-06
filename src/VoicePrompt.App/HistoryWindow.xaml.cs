@@ -12,10 +12,15 @@ public partial class HistoryWindow : Window
     {
         InitializeComponent();
         _historyService = ((App)Application.Current).HistoryService;
-        LoadHistory();
+        Loaded += OnLoaded;
     }
 
-    private async void LoadHistory()
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        await LoadHistoryAsync();
+    }
+
+    private async Task LoadHistoryAsync()
     {
         try
         {
@@ -31,7 +36,7 @@ public partial class HistoryWindow : Window
 
     private void BtnRefresh_Click(object sender, RoutedEventArgs e)
     {
-        LoadHistory();
+        _ = LoadHistoryAsync();
     }
 
     private async void BtnClear_Click(object sender, RoutedEventArgs e)
@@ -39,7 +44,7 @@ public partial class HistoryWindow : Window
         if (MessageBox.Show("确定要清空所有历史记录吗？", "确认", MessageBoxButton.YesNo) == MessageBoxResult.Yes)
         {
             await _historyService.ClearAsync();
-            LoadHistory();
+            await LoadHistoryAsync();
         }
     }
 

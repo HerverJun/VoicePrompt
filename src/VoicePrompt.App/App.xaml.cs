@@ -133,6 +133,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _trayIcon?.Dispose();
+        _toast?.Dispose();
         _host?.Dispose();
         base.OnExit(e);
     }

@@ -16,6 +16,7 @@ public class OpenAiAsrService : IAsrService
     public OpenAiAsrService(HttpClient httpClient, string apiKey, string model, ILogger<OpenAiAsrService> logger)
     {
         _httpClient = httpClient;
+        _httpClient.Timeout = TimeSpan.FromSeconds(30);
         _apiKey = apiKey;
         _model = model;
         _logger = logger;
@@ -49,7 +50,7 @@ public class OpenAiAsrService : IAsrService
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
             request.Content = content;
 
-            using var response = await _httpClient.SendAsync(request, ct);
+            using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct);
             stopwatch.Stop();
 
             if (!response.IsSuccessStatusCode)

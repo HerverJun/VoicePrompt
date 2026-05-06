@@ -29,12 +29,14 @@ public class JsonlHistoryService : IHistoryService
         {
             var line = JsonSerializer.Serialize(item);
             await File.AppendAllTextAsync(_historyPath, line + Environment.NewLine, Encoding.UTF8, ct);
-            await TrimAsync(ct);
         }
         finally
         {
             _lock.Release();
         }
+
+        // Trim outside the lock to avoid blocking readers
+        _ = TrimAsync(ct);
     }
 
     public async Task<IReadOnlyList<HistoryItem>> GetRecentAsync(int count = 100, CancellationToken ct = default)
@@ -56,7 +58,10 @@ public class JsonlHistoryService : IHistoryService
                     var item = JsonSerializer.Deserialize<HistoryItem>(line);
                     if (item != null) items.Add(item);
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "解析历史记录行失败");
+                }
             }
 
             items.Reverse();
@@ -83,7 +88,10 @@ public class JsonlHistoryService : IHistoryService
                     var item = JsonSerializer.Deserialize<HistoryItem>(line);
                     return item?.Id != id;
                 }
-                catch { return true; }
+                catch
+                {
+                    return true;
+                }
             });
 
             await File.WriteAllLinesAsync(_historyPath, filtered, Encoding.UTF8, ct);
@@ -112,16 +120,30 @@ public class JsonlHistoryService : IHistoryService
 
     private async Task TrimAsync(CancellationToken ct)
     {
-        if (!File.Exists(_historyPath)) return;
+        var acquired = await _lock.WaitAsync(0, ct);
+        if (!acquired) return; // Another operation is in progress, skip trim
 
-        var lines = (await File.ReadAllLinesAsync(_historyPath, Encoding.UTF8, ct))
-            .Where(l => !string.IsNullOrWhiteSpace(l))
-            .ToList();
-
-        if (lines.Count > _maxItems)
+        try
         {
-            lines = lines.Skip(lines.Count - _maxItems).ToList();
-            await File.WriteAllLinesAsync(_historyPath, lines, Encoding.UTF8, ct);
+            if (!File.Exists(_historyPath)) return;
+
+            var lines = (await File.ReadAllLinesAsync(_historyPath, Encoding.UTF8, ct))
+                .Where(l => !string.IsNullOrWhiteSpace(l))
+                .ToList();
+
+            if (lines.Count > _maxItems)
+            {
+                lines = lines.Skip(lines.Count - _maxItems).ToList();
+                await File.WriteAllLinesAsync(_historyPath, lines, Encoding.UTF8, ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "修剪历史记录文件失败");
+        }
+        finally
+        {
+            _lock.Release();
         }
     }
 }
