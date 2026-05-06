@@ -1,0 +1,53 @@
+<Window x:Class="VoicePrompt.App.HistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:VoicePrompt.App.Converters"
+        Title="历史记录" Height="500" Width="700"
+        WindowStartupLocation="CenterScreen"
+        Background="#FF1E1E1E">
+    <Window.Resources>
+        <local:ModeDisplayConverter x:Key="ModeDisplayConverter"/>
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <ToolBar Grid.Row="0" Background="#FF2D2D2D">
+            <Button x:Name="BtnRefresh" Content="刷新" Click="BtnRefresh_Click" Foreground="White" Background="Transparent" BorderThickness="0"/>
+            <Button x:Name="BtnClear" Content="清空" Click="BtnClear_Click" Foreground="White" Background="Transparent" BorderThickness="0"/>
+            <Button x:Name="BtnClose" Content="关闭" Click="BtnClose_Click" Foreground="White" Background="Transparent" BorderThickness="0"/>
+        </ToolBar>
+
+        <DataGrid x:Name="HistoryGrid" Grid.Row="1" AutoGenerateColumns="False"
+                  Background="#FF1E1E1E" Foreground="White"
+                  RowBackground="#FF252525" AlternatingRowBackground="#FF2A2A2A"
+                  GridLinesVisibility="Horizontal"
+                  SelectionMode="Single" IsReadOnly="True">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="时间" Binding="{Binding Time, StringFormat=yyyy-MM-dd HH:mm:ss}" Width="130"/>
+                <DataGridTextColumn Header="模式" Binding="{Binding Mode, Converter={StaticResource ModeDisplayConverter}}" Width="100"/>
+                <DataGridTextColumn Header="原始转写" Binding="{Binding Raw}" Width="*">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="整理结果" Binding="{Binding Output}" Width="*">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <StatusBar Grid.Row="2" Background="#FF2D2D2D">
+            <TextBlock x:Name="StatusText" Text="就绪" Foreground="White"/>
+        </StatusBar>
+    </Grid>
+</Window>
